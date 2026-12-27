@@ -3,9 +3,13 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [my-browser, my-admin]
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o my-browser.zip
+      - run: unzip -o ${{ matrix.app }}.zip
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -16,5 +20,5 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: my-browser-apk
+          name: ${{ matrix.app }}-apk
           path: app/build/outputs/apk/debug/app-debug.apk
