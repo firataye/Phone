@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My phones</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:480px;padding:18px;font-family:system-ui,sans-serif;background:#f4f7fb;color:#152238}
+input,select,button{width:100%;font:inherit;padding:12px;margin:5px 0;border-radius:12px;border:1px solid #b8c7dd;background:#fff;color:#152238}
+button{background:#2457d6;color:#fff;border:0}
+</style>
+</head>
+<body>
+<h1>My phones</h1>
+<div id="login">
+  <input id="key" placeholder="Firebase Web API key">
+  <input id="email" type="email" placeholder="Admin email">
+  <input id="pass" type="password" placeholder="Password">
+  <button id="in">Sign in</button>
+</div>
+<div id="panel" hidden>
+  <input id="count" type="number" min="1" max="100" value="1" aria-label="How many phones">
+  <button id="add">Create phones</button>
+  <select id="list" aria-label="Choose a phone"></select>
+  <input id="name" placeholder="Phone name">
+  <input id="url" placeholder="https://...">
+  <button id="del">Delete this phone</button>
+  <button id="out">Sign out</button>
+</div>
+<p id="msg" role="status"></p>
+<script>
+const DB = 'https://vertu-3cb18-default-rtdb.firebaseio.com';
+const $ = i => document.getElementById(i);
+const get = k => localStorage.getItem(k) || '';
+let token = '', expires = 0, phones = {};
+$('key').value = get('key'); $('email').value = get('email');
+
+async function call(url, method, body, type = 'application/json') {
+  const r = await fetch(url, { method, body, headers: body ? { 'Content-Type': type } : {} });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error.message || d.error);
+  return d;
+}
+async function db(path, method, data) {
+  if (Date.now() > expires) {
+    const t = await call('https://securetoken.googleapis.com/v1/token?key=' + get('key'), 'POST',
+      'grant_type=refresh_token&refresh_token=' + encodeURIComponent(get('refresh')), 'application/x-www-form-urlencoded');
+    token = t.id_token; expires = Date.now() + 3000000;
+  }
+  return call(DB + '/phones' + path + '.json?auth=' + token, method, data && JSON.stringify(data));
+}
+const run = f => async () => { try { await f(); } catch (e) { $('msg').textContent = 'Error: ' + e.message; } };
+
+function fill() {
+  const p = phones[$('list').value] || { name: '', url: '' };
+  $('name').value = p.name; $('url').value = p.url;
+}
+async function load(pick) {
+  phones = await db('', 'GET') || {};
+  const old = pick || $('list').value;
+  $('list').replaceChildren(...Object.entries(phones).map(([id, p]) => new Option(p.name + ' (' + id + ')', id)));
+  if (phones[old]) $('list').value = old;
+  if (pick || !['name', 'url'].includes(document.activeElement.id)) fill();
+  $('msg').textContent = Object.keys(phones).length + ' phones saved';
+}
+function open_() {
+  $('login').hidden = true; $('panel').hidden = false;
+  run(load)();
+}
+$('in').onclick = run(async () => {
+  const key = $('key').value.trim();
+  const d = await call('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + key, 'POST',
+    JSON.stringify({ email: $('email').value.trim(), password: $('pass').value, returnSecureToken: true }));
+  localStorage.setItem('key', key);
+  localStorage.setItem('email', $('email').value.trim());
+  localStorage.setItem('refresh', d.refreshToken);
+  $('pass').value = '';
+  token = d.idToken; expires = Date.now() + 3000000;
+  open_();
+});
+$('add').onclick = run(async () => {
+  const n = Math.max(1, Math.min(100, parseInt($('count').value) || 1));
+  const made = {};
+  const start = Object.keys(phones).length;
+  for (let i = 1; i <= n; i++) {
+    const id = 'PH-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+    made[id] = { name: 'Phone ' + (start + i), url: 'https://www.google.com' };
+  }
+  await db('', 'PATCH', made);
+  await load(Object.keys(made)[0]);
+});
+async function saveOne() {
+  const id = $('list').value, name = $('name').value.trim(), url = $('url').value.trim();
+  if (!id) return;
+  if (!name || !url.startsWith('https://')) throw new Error('Enter a name and an https:// address');
+  await db('/' + id, 'PUT', { name, url });
+  await load(id);
+}
+$('name').onchange = $('url').onchange = run(saveOne);
+$('list').onchange = fill;
+$('del').onclick = run(async () => {
+  const id = $('list').value;
+  if (!id || !confirm('Delete ' + id + '?')) return;
+  await db('/' + id, 'DELETE');
+  await load();
+});
+$('out').onclick = () => { localStorage.removeItem('refresh'); location.reload(); };
+setInterval(() => { if (!$('panel').hidden) run(load)(); }, 5000);
+if (get('refresh')) open_();
+</script>
+</body>
+</html>
